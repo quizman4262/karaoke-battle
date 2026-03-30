@@ -1,0 +1,290 @@
+import React, { useMemo, useState } from "react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Badge } from "@/components/ui/badge";
+
+const INITIAL_LIFE = 3;
+
+function clampScore(value) {
+  const n = Number(value);
+  if (Number.isNaN(n)) return 0;
+  return Math.max(0, Math.min(100, n));
+}
+
+function judgeTurn(score, baseScore) {
+  const diff = score - baseScore;
+
+  if (diff <= -3) {
+    return {
+      type: "danger",
+      diff,
+      lifeDelta: -1,
+      draw: null,
+      roulette: true,
+      message: "基準点より3点以上低いのでライフ減少判定です。",
+    };
+  }
+
+  return {
+    type: "normal",
+    diff,
+    lifeDelta: 0,
+    draw: null,
+    roulette: false,
+    message: "今回はライフ変動なしです。",
+  };
+}
+
+function resolveRoulette() {
+  // 10分の2でセーフ
+  return Math.random() < 0.2;
+}
+
+export default function KaraokeBattlePrototype() {
+  const [setup, setSetup] = useState({
+    player1Name: "",
+    player2Name: "",
+    player1Base: 90,
+    player2Base: 90,
+  });
+
+  const [started, setStarted] = useState(false);
+  const [players, setPlayers] = useState([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [scoreInput, setScoreInput] = useState("");
+  const [turnLog, setTurnLog] = useState([]);
+  const [winner, setWinner] = useState(null);
+
+  const currentPlayer = players[currentIndex] ?? null;
+
+  const nextPlayerName = useMemo(() => {
+    if (!players.length) return "";
+    return players[(currentIndex + 1) % 2]?.name ?? "";
+  }, [players, currentIndex]);
+
+  const startGame = () => {
+    const p1Name = setup.player1Name.trim() || "プレイヤー1";
+    const p2Name = setup.player2Name.trim() || "プレイヤー2";
+
+    setPlayers([
+      {
+        id: 1,
+        name: p1Name,
+        baseScore: clampScore(setup.player1Base),
+        life: INITIAL_LIFE,
+        hand: [],
+      },
+      {
+        id: 2,
+        name: p2Name,
+        baseScore: clampScore(setup.player2Base),
+        life: INITIAL_LIFE,
+        hand: [],
+      },
+    ]);
+    setCurrentIndex(0);
+    setTurnLog([]);
+    setWinner(null);
+    setScoreInput("");
+    setStarted(true);
+  };
+
+  const resetGame = () => {
+    setStarted(false);
+    setPlayers([]);
+    setCurrentIndex(0);
+    setTurnLog([]);
+    setWinner(null);
+    setScoreInput("");
+  };
+
+  const handleSubmitScore = () => {
+    if (!currentPlayer || winner) return;
+
+    const score = clampScore(scoreInput);
+    const result = judgeTurn(score, currentPlayer.baseScore);
+
+    let rouletteSaved = false;
+    let lifeChange = result.lifeDelta;
+
+    if (result.roulette) {
+      rouletteSaved = resolveRoulette();
+      if (rouletteSaved) {
+        lifeChange = 0;
+      }
+    }
+
+    const updatedPlayers = players.map((player, idx) => {
+      if (idx !== currentIndex) return player;
+      return {
+        ...player,
+        life: Math.max(0, player.life + lifeChange),
+      };
+    });
+
+    const updatedCurrent = updatedPlayers[currentIndex];
+    const defeated = updatedCurrent.life <= 0;
+    const decidedWinner = defeated ? updatedPlayers[(currentIndex + 1) % 2].name : null;
+
+    const logItem = {
+      turn: turnLog.length + 1,
+      playerName: currentPlayer.name,
+      score,
+      baseScore: currentPlayer.baseScore,
+      diff: result.diff,
+      rouletteSaved,
+      lifeChange,
+      remainingLife: updatedCurrent.life,
+      message:
+        result.roulette && rouletteSaved
+          ? "起死回生ルーレット成功。ライフ減少を回避しました。"
+          : result.roulette
+            ? "起死回生ルーレット失敗。ライフが1減りました。"
+            : result.message,
+    };
+
+    setPlayers(updatedPlayers);
+    setTurnLog((prev) => [logItem, ...prev]);
+    setScoreInput("");
+
+    if (decidedWinner) {
+      setWinner(decidedWinner);
+      return;
+    }
+
+    setCurrentIndex((prev) => (prev + 1) % 2);
+  };
+
+  return (
+    <div className="min-h-screen bg-slate-50 p-6">
+      <div className="mx-auto max-w-6xl space-y-6">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight">カラオケバトル</h1>
+          <p className="mt-2 text-sm text-slate-600">
+            まずは基本ルール版です。あとからカード・ルーレット拡張を足しやすい形にしています。
+          </p>
+        </div>
+
+        {!started ? (
+          <Card className="rounded-2xl shadow-sm">
+            <CardHeader>
+              <CardTitle>ゲーム開始設定</CardTitle>
+            </CardHeader>
+            <CardContent className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2">
+                <label className="text-sm font-medium">プレイヤー1の名前</label>
+                <Input
+                  value={setup.player1Name}
+                  onChange={(e) => setSetup((prev) => ({ ...prev, player1Name: e.target.value }))}
+                  placeholder="例: れいや"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">プレイヤー1の基準点</label>
+                <Input
+                  type="number"
+                  value={setup.player1Base}
+                  onChange={(e) => setSetup((prev) => ({ ...prev, player1Base: e.target.value }))}
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">プレイヤー2の名前</label>
+                <Input
+                  value={setup.player2Name}
+                  onChange={(e) => setSetup((prev) => ({ ...prev, player2Name: e.target.value }))}
+                  placeholder="例: ちゃぴ"
+                />
+              </div>
+              <div className="space-y-2">
+                <label className="text-sm font-medium">プレイヤー2の基準点</label>
+                <Input
+                  type="number"
+                  value={setup.player2Base}
+                  onChange={(e) => setSetup((prev) => ({ ...prev, player2Base: e.target.value }))}
+                />
+              </div>
+              <div className="md:col-span-2">
+                <Button onClick={startGame} className="rounded-2xl">スタート</Button>
+              </div>
+            </CardContent>
+          </Card>
+        ) : (
+          <>
+            <div className="grid gap-4 md:grid-cols-2">
+              {players.map((player, index) => (
+                <Card key={player.id} className={`rounded-2xl shadow-sm ${index === currentIndex && !winner ? "ring-2 ring-slate-400" : ""}`}>
+                  <CardHeader>
+                    <div className="flex items-center justify-between gap-3">
+                      <CardTitle className="text-xl">{player.name}</CardTitle>
+                      <Badge variant="secondary">基準点 {player.baseScore}</Badge>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div className="text-sm text-slate-600">ライフ</div>
+                    <div className="text-3xl font-bold">{"❤".repeat(player.life)}<span className="ml-2 text-base text-slate-500">({player.life})</span></div>
+                    <div className="text-sm text-slate-600">手札 {player.hand.length}枚</div>
+                    <div className="rounded-xl border border-dashed p-3 text-sm text-slate-500">
+                      まだカード機能は未実装です。ここに手札一覧を表示します。
+                    </div>
+                  </CardContent>
+                </Card>
+              ))}
+            </div>
+
+            <Card className="rounded-2xl shadow-sm">
+              <CardHeader>
+                <CardTitle>
+                  {winner ? `勝者: ${winner}` : `現在のターン: ${currentPlayer?.name}`}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-4">
+                {!winner && (
+                  <>
+                    <div className="text-sm text-slate-600">
+                      次は <span className="font-semibold">{currentPlayer?.name}</span> が歌います。次ターンは <span className="font-semibold">{nextPlayerName}</span>。
+                    </div>
+                    <div className="flex flex-col gap-3 md:flex-row">
+                      <Input
+                        type="number"
+                        value={scoreInput}
+                        onChange={(e) => setScoreInput(e.target.value)}
+                        placeholder="今回の得点を入力"
+                      />
+                      <Button onClick={handleSubmitScore} className="rounded-2xl">得点を確定</Button>
+                    </div>
+                  </>
+                )}
+                <div className="flex gap-3">
+                  <Button variant="outline" onClick={resetGame} className="rounded-2xl">最初に戻る</Button>
+                </div>
+              </CardContent>
+            </Card>
+
+            <Card className="rounded-2xl shadow-sm">
+              <CardHeader>
+                <CardTitle>ターン履歴</CardTitle>
+              </CardHeader>
+              <CardContent>
+                <div className="space-y-3">
+                  {turnLog.length === 0 ? (
+                    <div className="text-sm text-slate-500">まだ履歴はありません。</div>
+                  ) : (
+                    turnLog.map((log) => (
+                      <div key={log.turn} className="rounded-xl border p-4 text-sm">
+                        <div className="font-semibold">{log.turn}ターン目 / {log.playerName}</div>
+                        <div>得点: {log.score} / 基準点: {log.baseScore} / 差: {log.diff}</div>
+                        <div>ライフ変動: {log.lifeChange} / 残りライフ: {log.remainingLife}</div>
+                        <div className="text-slate-600">{log.message}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </CardContent>
+            </Card>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
